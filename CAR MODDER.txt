@@ -1,0 +1,719 @@
+--// SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--// SYSTEM STATE
+local speedEnabled = false
+local targetSpeed = 250
+local currentSpeed = 0
+
+local floatEnabled = false
+local floatBaseY = nil
+local floatManualOffset = 0
+local floatPart = nil
+
+local flingEnabled = false
+local flingPart = nil
+
+-- Guide & Steering Parameters (PC A/D & Mobile ◀/▶)
+local ACCEL_RATE = 2.6
+local BRAKE_RATE = 3.2
+local STEER_TURN_SPEED = 1.55
+local STEER_SMOOTHING = 10.0
+local ANGULAR_STOP_RATE = 15.0
+
+-- Float Parameters (Large, transparent, manual control)
+local FLOAT_ADJUST_SPEED = 20
+local FLOAT_PART_SIZE = Vector3.new(46, 2, 46)
+local FLOAT_TRANSPARENCY = 0.88
+
+-- Fling Car Parameters (Giant rotating part beside player)
+local FLING_PART_SIZE = Vector3.new(28, 28, 28)
+local FLING_SIDE_OFFSET = 6 -- pochi studs di lato rispetto al player
+local FLING_SPIN_SPEED = 3000 -- velocità di rotazione (3000)
+
+-- Mobile & Float Controls
+local mobileThrottle = 0 -- 1 = Forward, -1 = Backward
+local mobileSteer = 0    -- -1 = Left, 1 = Right
+local floatDirection = 0 -- 1 = Up, -1 = Down
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+--// HELPERS
+local function getSeatedVehicleSeat()
+	local character = player.Character
+	if not character then return nil end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or not humanoid.SeatPart then return nil end
+
+	if humanoid.SeatPart:IsA("VehicleSeat") then
+		return humanoid.SeatPart
+	end
+	return nil
+end
+
+local function getCharacterRoot()
+	local character = player.Character
+	if not character then return nil end
+	return character:FindFirstChild("HumanoidRootPart")
+end
+
+local function getCharacterFeetCenter()
+	local character = player.Character
+	if not character then return nil end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+
+	if humanoid and rootPart then
+		local hipHeight = humanoid.HipHeight > 0 and humanoid.HipHeight or 2
+		if humanoid.RigType == Enum.HumanoidRigType.R6 then
+			return Vector3.new(rootPart.Position.X, rootPart.Position.Y - hipHeight - 1, rootPart.Position.Z)
+		else
+			return Vector3.new(rootPart.Position.X, rootPart.Position.Y - hipHeight, rootPart.Position.Z)
+		end
+	end
+
+	return rootPart and rootPart.Position or nil
+end
+
+local function parseSpeed(text)
+	local num = tonumber(text)
+	if not num or num ~= num or num == math.huge or num == -math.huge then
+		return nil
+	end
+	return math.abs(num)
+end
+
+local function destroyFloatPart()
+	if floatPart then
+		floatPart:Destroy()
+		floatPart = nil
+	end
+end
+
+local function ensureFloatPart()
+	if floatPart and floatPart.Parent then
+		return floatPart
+	end
+
+	local part = Instance.new("Part")
+	part.Name = "Remawed10FloatPlatform"
+	part.Size = FLOAT_PART_SIZE
+	part.Anchored = true
+	part.CanCollide = true
+	part.Transparency = FLOAT_TRANSPARENCY
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = Color3.fromRGB(220, 230, 240)
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = workspace
+
+	floatPart = part
+	return part
+end
+
+local function destroyFlingPart()
+	if flingPart then
+		flingPart:Destroy()
+		flingPart = nil
+	end
+end
+
+local function ensureFlingPart()
+	if flingPart and flingPart.Parent then
+		return flingPart
+	end
+
+	local part = Instance.new("Part")
+	part.Name = "Remawed10FlingCarPart"
+	part.Size = FLING_PART_SIZE
+	part.Anchored = false
+	part.CanCollide = true
+	part.Massless = false
+	part.Transparency = 0.35
+	part.Material = Enum.Material.Neon
+	part.Color = Color3.fromRGB(255, 70, 70)
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.CustomPhysicalProperties = PhysicalProperties.new(10, 0.3, 0.5, 1, 1)
+	part.Parent = workspace
+
+	flingPart = part
+	return part
+end
+
+--// UI CREATION (REMAWED10 CAR MODDER [BETA])
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "Remawed10CarModderGui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+-- 1. MAIN PANEL (WIDE)
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 460, 0, 345)
+mainFrame.Position = UDim2.new(0.5, -230, 0.20, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(46, 204, 113)
+mainStroke.Thickness = 2
+mainStroke.Parent = mainFrame
+
+-- Top Bar
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 44)
+topBar.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+
+local topCorner = Instance.new("UICorner")
+topCorner.CornerRadius = UDim.new(0, 12)
+topCorner.Parent = topBar
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -60, 1, 0)
+titleLabel.Position = UDim2.new(0, 15, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "REMAWED10 CAR MODDER [BETA]"
+titleLabel.TextColor3 = Color3.fromRGB(46, 204, 113)
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.TextSize = 17
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = topBar
+
+-- Minimize Button (-)
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Name = "MinimizeButton"
+minimizeBtn.Size = UDim2.new(0, 32, 0, 32)
+minimizeBtn.Position = UDim2.new(1, -40, 0, 6)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
+minimizeBtn.Text = "-"
+minimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 22
+minimizeBtn.Parent = topBar
+
+local minBtnCorner = Instance.new("UICorner")
+minBtnCorner.CornerRadius = UDim.new(0, 8)
+minBtnCorner.Parent = minimizeBtn
+
+-- Content Container
+local contentFrame = Instance.new("Frame")
+contentFrame.Size = UDim2.new(1, -30, 1, -60)
+contentFrame.Position = UDim2.new(0, 15, 0, 52)
+contentFrame.BackgroundTransparency = 1
+contentFrame.Parent = mainFrame
+
+-- SPEED CAR SECTION (Unlimited)
+local speedTitle = Instance.new("TextLabel")
+speedTitle.Size = UDim2.new(1, 0, 0, 26)
+speedTitle.BackgroundTransparency = 1
+speedTitle.Text = "SPEED CAR (Unlimited)"
+speedTitle.TextColor3 = Color3.fromRGB(235, 238, 245)
+speedTitle.Font = Enum.Font.GothamBold
+speedTitle.TextSize = 14
+speedTitle.TextXAlignment = Enum.TextXAlignment.Left
+speedTitle.Parent = contentFrame
+
+local speedInput = Instance.new("TextBox")
+speedInput.Name = "SpeedInput"
+speedInput.Size = UDim2.new(0.63, 0, 0, 42)
+speedInput.Position = UDim2.new(0, 0, 0, 30)
+speedInput.BackgroundColor3 = Color3.fromRGB(35, 39, 48)
+speedInput.Text = tostring(targetSpeed)
+speedInput.PlaceholderText = "Enter speed (unlimited)..."
+speedInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedInput.PlaceholderColor3 = Color3.fromRGB(140, 145, 155)
+speedInput.Font = Enum.Font.GothamSemibold
+speedInput.TextSize = 15
+speedInput.ClearTextOnFocus = false
+speedInput.Parent = contentFrame
+
+local inputCorner = Instance.new("UICorner")
+inputCorner.CornerRadius = UDim.new(0, 8)
+inputCorner.Parent = speedInput
+
+local toggleSpeedBtn = Instance.new("TextButton")
+toggleSpeedBtn.Name = "ToggleSpeed"
+toggleSpeedBtn.Size = UDim2.new(0.34, 0, 0, 42)
+toggleSpeedBtn.Position = UDim2.new(0.66, 0, 0, 30)
+toggleSpeedBtn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
+toggleSpeedBtn.Text = "OFF"
+toggleSpeedBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleSpeedBtn.Font = Enum.Font.GothamBlack
+toggleSpeedBtn.TextSize = 15
+toggleSpeedBtn.Parent = contentFrame
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 8)
+toggleCorner.Parent = toggleSpeedBtn
+
+-- FLOAT CAR SECTION (ON / OFF)
+local floatTitle = Instance.new("TextLabel")
+floatTitle.Size = UDim2.new(0.63, 0, 0, 42)
+floatTitle.Position = UDim2.new(0, 0, 0, 88)
+floatTitle.BackgroundTransparency = 1
+floatTitle.Text = "FLOAT CAR (PC: E / Q | Arrows ▲ ▼)"
+floatTitle.TextColor3 = Color3.fromRGB(235, 238, 245)
+floatTitle.Font = Enum.Font.GothamBold
+floatTitle.TextSize = 14
+floatTitle.TextXAlignment = Enum.TextXAlignment.Left
+floatTitle.Parent = contentFrame
+
+local toggleFloatBtn = Instance.new("TextButton")
+toggleFloatBtn.Name = "ToggleFloat"
+toggleFloatBtn.Size = UDim2.new(0.34, 0, 0, 42)
+toggleFloatBtn.Position = UDim2.new(0.66, 0, 0, 88)
+toggleFloatBtn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
+toggleFloatBtn.Text = "FLOAT OFF"
+toggleFloatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleFloatBtn.Font = Enum.Font.GothamBlack
+toggleFloatBtn.TextSize = 14
+toggleFloatBtn.Parent = contentFrame
+
+local floatCorner = Instance.new("UICorner")
+floatCorner.CornerRadius = UDim.new(0, 8)
+floatCorner.Parent = toggleFloatBtn
+
+-- FLING CAR SECTION (ON / OFF)
+local flingTitle = Instance.new("TextLabel")
+flingTitle.Size = UDim2.new(0.63, 0, 0, 42)
+flingTitle.Position = UDim2.new(0, 0, 0, 144)
+flingTitle.BackgroundTransparency = 1
+flingTitle.Text = "FLING CAR (Giant Part Spin 3000)"
+flingTitle.TextColor3 = Color3.fromRGB(235, 238, 245)
+flingTitle.Font = Enum.Font.GothamBold
+flingTitle.TextSize = 14
+flingTitle.TextXAlignment = Enum.TextXAlignment.Left
+flingTitle.Parent = contentFrame
+
+local toggleFlingBtn = Instance.new("TextButton")
+toggleFlingBtn.Name = "ToggleFling"
+toggleFlingBtn.Size = UDim2.new(0.34, 0, 0, 42)
+toggleFlingBtn.Position = UDim2.new(0.66, 0, 0, 144)
+toggleFlingBtn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
+toggleFlingBtn.Text = "FLING OFF"
+toggleFlingBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleFlingBtn.Font = Enum.Font.GothamBlack
+toggleFlingBtn.TextSize = 14
+toggleFlingBtn.Parent = contentFrame
+
+local flingCorner = Instance.new("UICorner")
+flingCorner.CornerRadius = UDim.new(0, 8)
+flingCorner.Parent = toggleFlingBtn
+
+-- Status Box
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, 0, 0, 56)
+statusLabel.Position = UDim2.new(0, 0, 0, 204)
+statusLabel.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+statusLabel.Text = "BETA Ready: Speed unlimited, manual float, and Fling Car."
+statusLabel.TextColor3 = Color3.fromRGB(175, 185, 195)
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 12
+statusLabel.TextWrapped = true
+statusLabel.Parent = contentFrame
+
+local statusCorner = Instance.new("UICorner")
+statusCorner.CornerRadius = UDim.new(0, 8)
+statusCorner.Parent = statusLabel
+
+-- 2. MINIMIZED CIRCLE (GREEN CAR ICON)
+local miniCircle = Instance.new("TextButton")
+miniCircle.Name = "MinimizedCircle"
+miniCircle.Size = UDim2.new(0, 74, 0, 74)
+miniCircle.Position = UDim2.new(0.05, 0, 0.4, 0)
+miniCircle.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+miniCircle.Visible = false
+miniCircle.Active = true
+miniCircle.Draggable = true
+miniCircle.Text = "🚗\nCAR MOD"
+miniCircle.TextColor3 = Color3.fromRGB(46, 255, 113)
+miniCircle.Font = Enum.Font.GothamBlack
+miniCircle.TextSize = 11
+miniCircle.Parent = screenGui
+
+local circleCorner = Instance.new("UICorner")
+circleCorner.CornerRadius = UDim.new(1, 0)
+circleCorner.Parent = miniCircle
+
+local circleStroke = Instance.new("UIStroke")
+circleStroke.Color = Color3.fromRGB(46, 255, 113)
+circleStroke.Thickness = 2.5
+circleStroke.Parent = miniCircle
+
+--// FLOAT ARROW CONTROLS ON SCREEN (UP / DOWN)
+local floatArrowFrame = Instance.new("Frame")
+floatArrowFrame.Name = "FloatArrowControls"
+floatArrowFrame.Size = UDim2.new(0, 76, 0, 162)
+floatArrowFrame.Position = UDim2.new(1, -104, 0.5, -81)
+floatArrowFrame.BackgroundTransparency = 1
+floatArrowFrame.Visible = false
+floatArrowFrame.Parent = screenGui
+
+local function createFloatArrowButton(name, arrowText, posY, dirValue)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.new(0, 72, 0, 72)
+	btn.Position = UDim2.new(0, 2, 0, posY)
+	btn.BackgroundColor3 = Color3.fromRGB(22, 26, 34)
+	btn.BackgroundTransparency = 0.2
+	btn.Text = arrowText
+	btn.TextColor3 = Color3.fromRGB(46, 255, 113)
+	btn.Font = Enum.Font.GothamBlack
+	btn.TextSize = 30
+	btn.AutoButtonColor = true
+	btn.Parent = floatArrowFrame
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(46, 255, 113)
+	stroke.Thickness = 2
+	stroke.Parent = btn
+
+	btn.MouseButton1Down:Connect(function()
+		floatDirection = dirValue
+	end)
+	btn.MouseButton1Up:Connect(function()
+		if floatDirection == dirValue then
+			floatDirection = 0
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if floatDirection == dirValue then
+			floatDirection = 0
+		end
+	end)
+
+	return btn
+end
+
+createFloatArrowButton("FloatUpArrow", "▲", 0, 1)
+createFloatArrowButton("FloatDownArrow", "▼", 86, -1)
+
+--// MINIMIZE / RESTORE LOGIC
+minimizeBtn.MouseButton1Click:Connect(function()
+	mainFrame.Visible = false
+	miniCircle.Visible = true
+end)
+
+miniCircle.MouseButton1Click:Connect(function()
+	miniCircle.Visible = false
+	mainFrame.Visible = true
+end)
+
+--// SPEED INPUT & TOGGLE LOGIC (UNLIMITED)
+speedInput.FocusLost:Connect(function()
+	local parsed = parseSpeed(speedInput.Text)
+	if parsed then
+		targetSpeed = parsed
+		speedInput.Text = tostring(parsed)
+	else
+		speedInput.Text = tostring(targetSpeed)
+	end
+end)
+
+toggleSpeedBtn.MouseButton1Click:Connect(function()
+	local parsed = parseSpeed(speedInput.Text)
+	if parsed then
+		targetSpeed = parsed
+		speedInput.Text = tostring(parsed)
+	end
+
+	speedEnabled = not speedEnabled
+	if speedEnabled then
+		toggleSpeedBtn.Text = "ON"
+		toggleSpeedBtn.BackgroundColor3 = Color3.fromRGB(39, 174, 96)
+		statusLabel.Text = "SPEED CAR ON (" .. tostring(targetSpeed) .. " unlimited). Smooth steering & throttle active."
+	else
+		toggleSpeedBtn.Text = "OFF"
+		toggleSpeedBtn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
+		currentSpeed = 0
+		statusLabel.Text = "SPEED CAR OFF."
+	end
+end)
+
+--// FLOAT TOGGLE LOGIC
+local function setFloatState(enabled)
+	floatEnabled = enabled
+	floatManualOffset = 0
+	floatDirection = 0
+	floatArrowFrame.Visible = floatEnabled
+
+	if floatEnabled then
+		local feetCenter = getCharacterFeetCenter()
+		floatBaseY = feetCenter and feetCenter.Y or nil
+		toggleFloatBtn.Text = "FLOAT ON"
+		toggleFloatBtn.BackgroundColor3 = Color3.fromRGB(39, 174, 96)
+		ensureFloatPart()
+		statusLabel.Text = "FLOAT CAR ON: Adjust height with E/Q or ▲/▼. Resets under feet if you are below."
+	else
+		floatBaseY = nil
+		toggleFloatBtn.Text = "FLOAT OFF"
+		toggleFloatBtn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
+		destroyFloatPart()
+		statusLabel.Text = "FLOAT CAR OFF."
+	end
+end
+
+toggleFloatBtn.MouseButton1Click:Connect(function()
+	setFloatState(not floatEnabled)
+end)
+
+--// FLING CAR FUNCTION & TOGGLE LOGIC
+local function flingCar()
+	local root = getCharacterRoot()
+	if not root then return end
+
+	local part = ensureFlingPart()
+	local sidePos = root.Position + (root.CFrame.RightVector * (FLING_SIDE_OFFSET + (FLING_PART_SIZE.X * 0.5)))
+	part.Position = sidePos
+	part.AssemblyLinearVelocity = Vector3.zero
+	part.AssemblyAngularVelocity = Vector3.new(0, FLING_SPIN_SPEED, 0)
+end
+
+local function setFlingState(enabled)
+	flingEnabled = enabled
+	if flingEnabled then
+		toggleFlingBtn.Text = "FLING ON"
+		toggleFlingBtn.BackgroundColor3 = Color3.fromRGB(39, 174, 96)
+		flingCar()
+		statusLabel.Text = "FLING CAR ON: Giant part spinning at " .. tostring(FLING_SPIN_SPEED) .. " beside you."
+	else
+		toggleFlingBtn.Text = "FLING OFF"
+		toggleFlingBtn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
+		destroyFlingPart()
+		statusLabel.Text = "FLING CAR OFF."
+	end
+end
+
+toggleFlingBtn.MouseButton1Click:Connect(function()
+	setFlingState(not flingEnabled)
+end)
+
+--// 3. MOBILE CONTROLLER (ONLY WHEN NO KEYBOARD IS PRESENT)
+local mobileContainer = Instance.new("Frame")
+mobileContainer.Name = "MobileController"
+mobileContainer.Size = UDim2.new(1, 0, 1, 0)
+mobileContainer.BackgroundTransparency = 1
+mobileContainer.Visible = false
+mobileContainer.Parent = screenGui
+
+local function createArrowButton(name, text, pos, size)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = Color3.fromRGB(25, 28, 35)
+	btn.BackgroundTransparency = 0.25
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(46, 255, 113)
+	btn.Font = Enum.Font.GothamBlack
+	btn.TextSize = 28
+	btn.AutoButtonColor = true
+	btn.Parent = mobileContainer
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 14)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(46, 255, 113)
+	stroke.Thickness = 2
+	stroke.Parent = btn
+
+	return btn
+end
+
+if isMobile then
+	local btnSize = UDim2.new(0, 68, 0, 68)
+
+	-- Left Side: Forward & Backward
+	local btnUp = createArrowButton("UpBtn", "▲", UDim2.new(0, 35, 1, -165), btnSize)
+	local btnDown = createArrowButton("DownBtn", "▼", UDim2.new(0, 35, 1, -85), btnSize)
+
+	-- Right Side: Left & Right
+	local btnLeft = createArrowButton("LeftBtn", "◀", UDim2.new(1, -180, 1, -115), btnSize)
+	local btnRight = createArrowButton("RightBtn", "▶", UDim2.new(1, -95, 1, -115), btnSize)
+
+	btnUp.MouseButton1Down:Connect(function() mobileThrottle = 1 end)
+	btnUp.MouseButton1Up:Connect(function() if mobileThrottle == 1 then mobileThrottle = 0 end end)
+	btnUp.MouseLeave:Connect(function() if mobileThrottle == 1 then mobileThrottle = 0 end end)
+
+	btnDown.MouseButton1Down:Connect(function() mobileThrottle = -1 end)
+	btnDown.MouseButton1Up:Connect(function() if mobileThrottle == -1 then mobileThrottle = 0 end end)
+	btnDown.MouseLeave:Connect(function() if mobileThrottle == -1 then mobileThrottle = 0 end end)
+
+	btnLeft.MouseButton1Down:Connect(function() mobileSteer = -1 end)
+	btnLeft.MouseButton1Up:Connect(function() if mobileSteer == -1 then mobileSteer = 0 end end)
+	btnLeft.MouseLeave:Connect(function() if mobileSteer == -1 then mobileSteer = 0 end end)
+
+	btnRight.MouseButton1Down:Connect(function() mobileSteer = 1 end)
+	btnRight.MouseButton1Up:Connect(function() if mobileSteer == 1 then mobileSteer = 0 end end)
+	btnRight.MouseLeave:Connect(function() if mobileSteer == 1 then mobileSteer = 0 end end)
+end
+
+--// VEHICLE PHYSICS + MANUAL FLOAT PLATFORM + FLING LOOP
+RunService.Heartbeat:Connect(function(dt)
+	dt = math.min(dt, 0.05)
+
+	local seat = getSeatedVehicleSeat()
+
+	if isMobile then
+		mobileContainer.Visible = (seat ~= nil)
+	end
+
+	if flingEnabled then
+		local root = getCharacterRoot()
+		if root then
+			local part = ensureFlingPart()
+			local targetPos = root.Position + (root.CFrame.RightVector * (FLING_SIDE_OFFSET + (FLING_PART_SIZE.X * 0.5)))
+			local delta = targetPos - part.Position
+			part.AssemblyLinearVelocity = delta * 18
+			part.AssemblyAngularVelocity = Vector3.new(0, FLING_SPIN_SPEED, 0)
+		end
+	else
+		destroyFlingPart()
+	end
+
+	if floatEnabled then
+		local feetCenter = getCharacterFeetCenter()
+		if feetCenter then
+			if not floatBaseY then
+				floatBaseY = feetCenter.Y
+			end
+
+			local manualInput = floatDirection
+			if not speedInput:IsFocused() then
+				if UserInputService:IsKeyDown(Enum.KeyCode.E) then
+					manualInput += 1
+				end
+				if UserInputService:IsKeyDown(Enum.KeyCode.Q) then
+					manualInput -= 1
+				end
+			end
+
+			-- Moves only when manually adjusted (E / Q / ▲ / ▼)
+			if manualInput ~= 0 then
+				floatManualOffset += manualInput * FLOAT_ADJUST_SPEED * dt
+			end
+
+			local part = ensureFloatPart()
+			local currentTopY = floatBaseY + floatManualOffset
+
+			-- Snap back under feet if the player is below the platform
+			if feetCenter.Y < (currentTopY - 0.5) then
+				floatBaseY = feetCenter.Y
+				floatManualOffset = 0
+				currentTopY = feetCenter.Y
+			end
+
+			local partCenterY = currentTopY - (FLOAT_PART_SIZE.Y * 0.5)
+			part.CFrame = CFrame.new(feetCenter.X, partCenterY, feetCenter.Z)
+		end
+	else
+		destroyFloatPart()
+	end
+
+	if not seat then
+		currentSpeed = 0
+		return
+	end
+
+	local throttleInput = 0
+	local steerInput = 0
+
+	if isMobile then
+		throttleInput = mobileThrottle
+		steerInput = mobileSteer
+		seat.ThrottleFloat = mobileThrottle
+		seat.SteerFloat = mobileSteer
+	else
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+			throttleInput += 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+			throttleInput -= 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+			steerInput -= 1
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+			steerInput += 1
+		end
+	end
+
+	if not speedEnabled then
+		currentSpeed = 0
+		return
+	end
+
+	-- 1. DIRECT STEERING (A/D on PC or ◀/▶ on Mobile)
+	local angVel = seat.AssemblyAngularVelocity
+	local desiredYawVel = -steerInput * STEER_TURN_SPEED
+
+	if math.abs(steerInput) > 0 then
+		local steerAlpha = math.clamp(dt * STEER_SMOOTHING, 0, 1)
+		local newYaw = angVel.Y + (desiredYawVel - angVel.Y) * steerAlpha
+		seat.AssemblyAngularVelocity = Vector3.new(angVel.X * 0.8, newYaw, angVel.Z * 0.8)
+	else
+		local stopAlpha = math.clamp(dt * ANGULAR_STOP_RATE, 0, 1)
+		seat.AssemblyAngularVelocity = Vector3.new(
+			angVel.X * (1 - stopAlpha),
+			angVel.Y * (1 - stopAlpha),
+			angVel.Z * (1 - stopAlpha)
+		)
+	end
+
+	-- 2. GRADUAL SPEED PROGRESSION ALONG SEAT LOOK VECTOR (UNLIMITED)
+	local desiredSpeed = throttleInput * targetSpeed
+	local rate = (math.abs(desiredSpeed) > math.abs(currentSpeed)) and ACCEL_RATE or BRAKE_RATE
+	local alpha = math.clamp(dt * rate, 0, 1)
+	currentSpeed = currentSpeed + (desiredSpeed - currentSpeed) * alpha
+
+	local forward = seat.CFrame.LookVector
+	local flatForward = Vector3.new(forward.X, 0, forward.Z)
+	if flatForward.Magnitude > 0.001 then
+		flatForward = flatForward.Unit
+	else
+		flatForward = forward
+	end
+
+	local vel = seat.AssemblyLinearVelocity
+
+	if math.abs(throttleInput) > 0 or math.abs(currentSpeed) > 1 then
+		local currentAlongForward = vel:Dot(flatForward)
+		local blendedAlongForward = currentAlongForward + (currentSpeed - currentAlongForward) * math.clamp(dt * 4.0, 0, 1)
+
+		local lateralComponent = vel - (flatForward * vel:Dot(flatForward))
+		lateralComponent = Vector3.new(
+			lateralComponent.X * (1 - math.clamp(dt * 2.5, 0, 1)),
+			0,
+			lateralComponent.Z * (1 - math.clamp(dt * 2.5, 0, 1))
+		)
+
+		local finalXZ = (flatForward * blendedAlongForward) + lateralComponent
+
+		if finalXZ.X == finalXZ.X and finalXZ.Z == finalXZ.Z and vel.Y == vel.Y then
+			seat.AssemblyLinearVelocity = Vector3.new(finalXZ.X, vel.Y, finalXZ.Z)
+		end
+	end
+end)

@@ -1,0 +1,277 @@
+local localplr = game.Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = ""
+for i = 1, 50 do
+	gui.Name = gui.Name .. tostring(math.random(1, 9))
+end
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = game.CoreGui
+
+-- Pannello principale moderno
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 230, 0, 112)
+mainFrame.Position = UDim2.new(0.5, -115, 0.5, -56)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = gui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(48, 53, 66)
+mainStroke.Thickness = 1.2
+mainStroke.Parent = mainFrame
+
+-- Header / Barra del titolo trascinabile
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundColor3 = Color3.fromRGB(28, 31, 39)
+header.BorderSizePixel = 0
+header.Parent = mainFrame
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 12)
+headerCorner.Parent = header
+
+-- Copre gli angoli inferiori arrotondati dell'header
+local headerCover = Instance.new("Frame")
+headerCover.Size = UDim2.new(1, 0, 0, 12)
+headerCover.Position = UDim2.new(0, 0, 1, -12)
+headerCover.BackgroundColor3 = Color3.fromRGB(28, 31, 39)
+headerCover.BorderSizePixel = 0
+headerCover.Parent = header
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -50, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Remawed10 Anti-slap"
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 13
+titleLabel.TextColor3 = Color3.fromRGB(240, 243, 248)
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+-- Pulsante "-" per minimizzare
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Name = "MinimizeBtn"
+minimizeBtn.Size = UDim2.new(0, 24, 0, 24)
+minimizeBtn.Position = UDim2.new(1, -30, 0.5, -12)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
+minimizeBtn.BorderSizePixel = 0
+minimizeBtn.AutoButtonColor = false
+minimizeBtn.Text = "-"
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 16
+minimizeBtn.TextColor3 = Color3.fromRGB(220, 224, 232)
+minimizeBtn.Parent = header
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 6)
+minCorner.Parent = minimizeBtn
+
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(1, 0, 0, 1)
+divider.Position = UDim2.new(0, 0, 1, 0)
+divider.BackgroundColor3 = Color3.fromRGB(42, 46, 58)
+divider.BorderSizePixel = 0
+divider.Parent = header
+
+-- Pulsante Toggle Anti-Slap
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "AntiSlapToggle"
+toggleBtn.Size = UDim2.new(1, -24, 0, 48)
+toggleBtn.Position = UDim2.new(0, 12, 0, 50)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(36, 40, 50)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.AutoButtonColor = false
+toggleBtn.Text = "Anti-Slap: OFF"
+toggleBtn.Font = Enum.Font.GothamSemibold
+toggleBtn.TextSize = 13
+toggleBtn.TextColor3 = Color3.fromRGB(220, 224, 232)
+toggleBtn.Parent = mainFrame
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 8)
+btnCorner.Parent = toggleBtn
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Color = Color3.fromRGB(62, 68, 84)
+btnStroke.Thickness = 1
+btnStroke.Parent = toggleBtn
+
+-- Cerchio minimizzato trascinabile con icona 👏
+local bubbleBtn = Instance.new("TextButton")
+bubbleBtn.Name = "MinimizedBubble"
+bubbleBtn.Size = UDim2.new(0, 48, 0, 48)
+bubbleBtn.Position = UDim2.new(0.5, -24, 0.5, -24)
+bubbleBtn.BackgroundColor3 = Color3.fromRGB(24, 27, 34)
+bubbleBtn.BorderSizePixel = 0
+bubbleBtn.AutoButtonColor = false
+bubbleBtn.Text = "👏"
+bubbleBtn.Font = Enum.Font.GothamBold
+bubbleBtn.TextSize = 22
+bubbleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+bubbleBtn.Visible = false
+bubbleBtn.Active = true
+bubbleBtn.Parent = gui
+
+local bubbleCorner = Instance.new("UICorner")
+bubbleCorner.CornerRadius = UDim.new(1, 0)
+bubbleCorner.Parent = bubbleBtn
+
+local bubbleStroke = Instance.new("UIStroke")
+bubbleStroke.Color = Color3.fromRGB(70, 77, 96)
+bubbleStroke.Thickness = 1.5
+bubbleStroke.Parent = bubbleBtn
+
+-- Drag fluido compatibile con PC e Mobile per un elemento
+local function makeDraggable(dragHandle, targetFrame, onClickCallback)
+	local dragging = false
+	local moved = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	local function update(input)
+		local delta = input.Position - dragStart
+		if delta.Magnitude > 5 then
+			moved = true
+		end
+		targetFrame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+
+	dragHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = targetFrame.Position
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					if not moved and onClickCallback then
+						onClickCallback()
+					end
+				end
+			end)
+		end
+	end)
+
+	dragHandle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			update(input)
+		end
+	end)
+end
+
+makeDraggable(header, mainFrame, nil)
+
+-- Minimizza nel cerchio
+minimizeBtn.MouseButton1Click:Connect(function()
+	local centerX = mainFrame.Position.X.Offset + (mainFrame.Size.X.Offset / 2)
+	local centerY = mainFrame.Position.Y.Offset + (mainFrame.Size.Y.Offset / 2)
+	bubbleBtn.Position = UDim2.new(mainFrame.Position.X.Scale, centerX - 24, mainFrame.Position.Y.Scale, centerY - 24)
+	mainFrame.Visible = false
+	bubbleBtn.Visible = true
+end)
+
+-- Ripristina il pannello cliccando sul cerchio (senza attivarlo se lo trascini)
+makeDraggable(bubbleBtn, bubbleBtn, function()
+	local centerX = bubbleBtn.Position.X.Offset + 24
+	local centerY = bubbleBtn.Position.Y.Offset + 24
+	mainFrame.Position = UDim2.new(bubbleBtn.Position.X.Scale, centerX - 115, bubbleBtn.Position.Y.Scale, centerY - 56)
+	bubbleBtn.Visible = false
+	mainFrame.Visible = true
+end)
+
+local as = false
+
+local function refreshVisual()
+	local targetBg = as and Color3.fromRGB(24, 118, 72) or Color3.fromRGB(36, 40, 50)
+	local targetStroke = as and Color3.fromRGB(52, 184, 118) or Color3.fromRGB(62, 68, 84)
+	local targetTextColor = as and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(220, 224, 232)
+
+	TweenService:Create(toggleBtn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundColor3 = targetBg,
+		TextColor3 = targetTextColor
+	}):Play()
+
+	TweenService:Create(btnStroke, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Color = targetStroke
+	}):Play()
+
+	toggleBtn.Text = as and "Anti-Slap: ON" or "Anti-Slap: OFF"
+end
+
+function dobv(v, char)
+	local undo = false
+	if as then
+		if v:IsA("BodyAngularVelocity") then
+			undo = true
+			v:Destroy()
+		elseif v:IsA("BodyGyro") and v.MaxTorque ~= Vector3.new(8999999488, 8999999488, 8999999488) and v.D ~= 500 and v.D ~= 50 and v.P ~= 90000 then
+			undo = true
+			v:Destroy()
+		elseif v:IsA("BodyVelocity") and v.MaxForce ~= Vector3.new(8999999488, 8999999488, 8999999488) and v.Velocity ~= Vector3.new(0, 0, 0) then
+			undo = true
+			v:Destroy()
+		elseif v:IsA("BasePart") then
+			v.ChildAdded:Connect(function(v2)
+				dobv(v2, char)
+			end)
+		end
+		if undo and char and char:FindFirstChild("Humanoid") then
+			char.Humanoid.Sit = false
+			char.Humanoid.PlatformStand = false
+		end
+	end
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+	as = not as
+	refreshVisual()
+	if as and localplr.Character then
+		for _, v in pairs(localplr.Character:GetChildren()) do
+			dobv(v, localplr.Character)
+			for _, child in pairs(v:GetChildren()) do
+				dobv(child, localplr.Character)
+			end
+		end
+	end
+end)
+
+function dc(c)
+	for _, v in pairs(c:GetChildren()) do
+		dobv(v, c)
+	end
+	c.ChildAdded:Connect(function(v)
+		dobv(v, c)
+	end)
+end
+
+if localplr.Character then
+	dc(localplr.Character)
+end
+localplr.CharacterAdded:Connect(dc)
