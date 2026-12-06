@@ -123,7 +123,7 @@ pinIconLabel.TextSize = 24
 pinIconLabel.Font = Enum.Font.GothamBold
 pinIconLabel.Parent = pinCircle
 
--- ==================== RESPONSIVE SCALING & BOUNDS ====================
+-- ==================== RESPONSIVE SCALING & FREE DRAG ====================
 local function getViewportSize()
 	local cam = Workspace.CurrentCamera
 	if cam then
@@ -132,34 +132,59 @@ local function getViewportSize()
 	return Vector2.new(1280, 720)
 end
 
-local function clampPositionToScreen(targetFrame, x, y)
+local function clampToScreen(posX, posY, frameW, frameH)
 	local vp = getViewportSize()
-	local size = targetFrame.AbsoluteSize
-	local margin = 8
-	local maxX = math.max(margin, vp.X - size.X - margin)
-	local maxY = math.max(margin, vp.Y - size.Y - margin)
-	local clampedX = math.clamp(x, margin, maxX)
-	local clampedY = math.clamp(y, margin, maxY)
-	return UDim2.new(0, clampedX, 0, clampedY)
+	local margin = 4
+	local maxX = math.max(margin, vp.X - frameW - margin)
+	local maxY = math.max(margin, vp.Y - frameH - margin)
+	return math.clamp(posX, margin, maxX), math.clamp(posY, margin, maxY)
 end
 
-local hasInitializedPosition = false
+local savedPanelPos = nil
+local savedPinPos = nil
+local isCurrentlyDragging = false
 
-local function updateResponsiveLayout()
+local function applySavedOrDefaultPosition(frameObj, isPin)
+	local vp = getViewportSize()
+	local w = frameObj.Size.X.Offset
+	local h = frameObj.Size.Y.Offset
+
+	if isPin then
+		if savedPinPos then
+			local cx, cy = clampToScreen(savedPinPos.X, savedPinPos.Y, w, h)
+			frameObj.Position = UDim2.new(0, cx, 0, cy)
+		else
+			local cx, cy = clampToScreen(16, math.floor((vp.Y - h) * 0.5), w, h)
+			frameObj.Position = UDim2.new(0, cx, 0, cy)
+		end
+	else
+		if savedPanelPos then
+			local cx, cy = clampToScreen(savedPanelPos.X, savedPanelPos.Y, w, h)
+			frameObj.Position = UDim2.new(0, cx, 0, cy)
+		else
+			local cx = math.floor((vp.X - w) * 0.5)
+			local cy = math.floor((vp.Y - h) * 0.5)
+			local clampedX, clampedY = clampToScreen(cx, cy, w, h)
+			frameObj.Position = UDim2.new(0, clampedX, 0, clampedY)
+		end
+	end
+end
+
+local function updateResponsiveSizeOnly()
+	if isCurrentlyDragging then return end
 	local vp = getViewportSize()
 	if vp.X <= 0 or vp.Y <= 0 then return end
 
 	local isSmallScreen = (vp.X < 650 or vp.Y < 550)
 
-	local maxAllowedW = isSmallScreen and (vp.X * 0.92) or math.min(BASE_WIDTH, vp.X * 0.85)
-	local maxAllowedH = isSmallScreen and (vp.Y * 0.82) or math.min(BASE_HEIGHT, vp.Y * 0.86)
+	local maxAllowedW = isSmallScreen and (vp.X * 0.94) or math.min(BASE_WIDTH, vp.X * 0.88)
+	local maxAllowedH = isSmallScreen and (vp.Y * 0.84) or math.min(BASE_HEIGHT, vp.Y * 0.88)
 
-	local finalW = math.clamp(math.floor(maxAllowedW), 270, BASE_WIDTH)
-	local finalH = math.clamp(math.floor(maxAllowedH), 260, BASE_HEIGHT)
+	local finalW = math.clamp(math.floor(maxAllowedW), 260, BASE_WIDTH)
+	local finalH = math.clamp(math.floor(maxAllowedH), 250, BASE_HEIGHT)
 
 	mainFrame.Size = UDim2.new(0, finalW, 0, finalH)
 
-	-- Adjust top bar & title text size on very compact screens
 	if finalW < 340 then
 		titleLabel.TextSize = 13
 		pinCircle.Size = UDim2.new(0, 46, 0, 46)
@@ -170,20 +195,12 @@ local function updateResponsiveLayout()
 		pinIconLabel.TextSize = 24
 	end
 
-	if not hasInitializedPosition then
-		hasInitializedPosition = true
-		local centerX = math.floor((vp.X - finalW) * 0.5)
-		local centerY = math.floor((vp.Y - finalH) * 0.5)
-		mainFrame.Position = clampPositionToScreen(mainFrame, centerX, centerY)
-		pinCircle.Position = mainFrame.Position
-	else
-		mainFrame.Position = clampPositionToScreen(mainFrame, mainFrame.AbsolutePosition.X, mainFrame.AbsolutePosition.Y)
-		pinCircle.Position = clampPositionToScreen(pinCircle, pinCircle.AbsolutePosition.X, pinCircle.AbsolutePosition.Y)
-	end
+	applySavedOrDefaultPosition(mainFrame, false)
+	applySavedOrDefaultPosition(pinCircle, true)
 end
 
--- Universal Touch + Mouse Dragging System
-local function enableUniversalDrag(dragHandle, targetFrame, onClickCallback)
+-- Universal Touch + Mouse Dragging System that preserves exact position
+local function enableUniversalDrag(dragHandle, targetFrame, isPin, onClickCallback)
 	local dragging = false
 	local dragStart = nil
 	local startPos = nil
@@ -192,13 +209,19 @@ local function enableUniversalDrag(dragHandle, targetFrame, onClickCallback)
 	dragHandle.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
+			isCurrentlyDragging = true
 			dragStart = input.Position
-			startPos = targetFrame.AbsolutePosition
+			startPos = Vector2.new(targetFrame.Position.X.Offset, targetFrame.Position.Y.Offset)
 			movedDistance = 0
 
-			input.Changed:Connect(function()
+			local conn
+			conn = input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then
 					dragging = false
+					isCurrentlyDragging = false
+					if conn then
+						conn:Disconnect()
+					end
 					if onClickCallback and movedDistance < 8 then
 						onClickCallback()
 					end
@@ -211,26 +234,41 @@ local function enableUniversalDrag(dragHandle, targetFrame, onClickCallback)
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			movedDistance = delta.Magnitude
-			local newX = startPos.X + delta.X
-			local newY = startPos.Y + delta.Y
-			targetFrame.Position = clampPositionToScreen(targetFrame, newX, newY)
+
+			local w = targetFrame.Size.X.Offset
+			local h = targetFrame.Size.Y.Offset
+			local newX, newY = clampToScreen(startPos.X + delta.X, startPos.Y + delta.Y, w, h)
+
+			targetFrame.Position = UDim2.new(0, newX, 0, newY)
+			if isPin then
+				savedPinPos = Vector2.new(newX, newY)
+			else
+				savedPanelPos = Vector2.new(newX, newY)
+			end
 		end
 	end)
 end
 
-enableUniversalDrag(topBar, mainFrame, nil)
-enableUniversalDrag(pinCircle, pinCircle, function()
-	mainFrame.Position = clampPositionToScreen(mainFrame, pinCircle.AbsolutePosition.X, pinCircle.AbsolutePosition.Y)
+enableUniversalDrag(topBar, mainFrame, false, nil)
+enableUniversalDrag(pinCircle, pinCircle, true, function()
 	pinCircle.Visible = false
 	mainFrame.Visible = true
+	applySavedOrDefaultPosition(mainFrame, false)
 end)
 
+local lastViewportSize = getViewportSize()
 local function bindViewportListener()
 	local cam = Workspace.CurrentCamera
 	if cam then
-		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveLayout)
+		cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			local currentVp = getViewportSize()
+			if (currentVp - lastViewportSize).Magnitude > 1 then
+				lastViewportSize = currentVp
+				updateResponsiveSizeOnly()
+			end
+		end)
 	end
-	updateResponsiveLayout()
+	updateResponsiveSizeOnly()
 end
 
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindViewportListener)
@@ -1429,7 +1467,10 @@ localPlayer.CharacterAdded:Connect(function(newChar)
 end)
 
 minimizeBtn.MouseButton1Click:Connect(function()
-	pinCircle.Position = clampPositionToScreen(pinCircle, mainFrame.AbsolutePosition.X, mainFrame.AbsolutePosition.Y)
+	if not savedPinPos then
+		savedPinPos = Vector2.new(mainFrame.Position.X.Offset, mainFrame.Position.Y.Offset)
+	end
+	applySavedOrDefaultPosition(pinCircle, true)
 	mainFrame.Visible = false
 	pinCircle.Visible = true
 end)
