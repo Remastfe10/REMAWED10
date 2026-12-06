@@ -1,4 +1,4 @@
--- LocalScript for Roblox Client: Remawed10 universal pannel東
+-- LocalScript for Roblox Client: Remawed10 universal pannel 📌 (Responsive All Screens)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -26,19 +26,19 @@ screenGui.Name = "Remawed10UniversalPanelGui"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.AutoLocalize = false
+screenGui.IgnoreGuiInset = true
 screenGui.Parent = playerGui
 
-local PANEL_WIDTH = 460
-local PANEL_HEIGHT = 720
+local BASE_WIDTH = 460
+local BASE_HEIGHT = 720
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainPanel"
-mainFrame.Size = UDim2.new(0, PANEL_WIDTH, 0, PANEL_HEIGHT)
-mainFrame.Position = UDim2.new(0.5, -PANEL_WIDTH / 2, 0.5, -PANEL_HEIGHT / 2)
+mainFrame.Size = UDim2.new(0, BASE_WIDTH, 0, BASE_HEIGHT)
+mainFrame.Position = UDim2.new(0.5, -BASE_WIDTH / 2, 0.5, -BASE_HEIGHT / 2)
 mainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
-mainFrame.Draggable = true
 mainFrame.Parent = screenGui
 
 local mainCorner = Instance.new("UICorner")
@@ -56,6 +56,7 @@ topBar.Name = "TopBar"
 topBar.Size = UDim2.new(1, 0, 0, 44)
 topBar.BackgroundColor3 = Color3.fromRGB(32, 35, 44)
 topBar.BorderSizePixel = 0
+topBar.Active = true
 topBar.Parent = mainFrame
 
 local topCorner = Instance.new("UICorner")
@@ -70,6 +71,8 @@ titleLabel.BackgroundTransparency = 1
 titleLabel.Text = "Remawed10 universal pannel 📌"
 titleLabel.TextColor3 = Color3.fromRGB(245, 247, 250)
 titleLabel.TextSize = 15
+titleLabel.TextScaled = false
+titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = topBar
@@ -91,16 +94,15 @@ local minCorner = Instance.new("UICorner")
 minCorner.CornerRadius = UDim.new(0, 8)
 minCorner.Parent = minimizeBtn
 
--- Minimized circle with 東 icon
+-- Minimized circle with 📌 icon
 local pinCircle = Instance.new("ImageButton")
 pinCircle.Name = "PinCircleButton"
-pinCircle.Size = UDim2.new(0, 56, 0, 56)
-pinCircle.Position = mainFrame.Position
+pinCircle.Size = UDim2.new(0, 52, 0, 52)
+pinCircle.Position = UDim2.new(0, 20, 0.5, -26)
 pinCircle.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
 pinCircle.BorderSizePixel = 0
 pinCircle.Visible = false
 pinCircle.Active = true
-pinCircle.Draggable = true
 pinCircle.Image = ""
 pinCircle.Parent = screenGui
 
@@ -117,21 +119,140 @@ local pinIconLabel = Instance.new("TextLabel")
 pinIconLabel.Size = UDim2.new(1, 0, 1, 0)
 pinIconLabel.BackgroundTransparency = 1
 pinIconLabel.Text = "📌"
-pinIconLabel.TextSize = 26
+pinIconLabel.TextSize = 24
 pinIconLabel.Font = Enum.Font.GothamBold
 pinIconLabel.Parent = pinCircle
+
+-- ==================== RESPONSIVE SCALING & BOUNDS ====================
+local function getViewportSize()
+	local cam = Workspace.CurrentCamera
+	if cam then
+		return cam.ViewportSize
+	end
+	return Vector2.new(1280, 720)
+end
+
+local function clampPositionToScreen(targetFrame, x, y)
+	local vp = getViewportSize()
+	local size = targetFrame.AbsoluteSize
+	local margin = 8
+	local maxX = math.max(margin, vp.X - size.X - margin)
+	local maxY = math.max(margin, vp.Y - size.Y - margin)
+	local clampedX = math.clamp(x, margin, maxX)
+	local clampedY = math.clamp(y, margin, maxY)
+	return UDim2.new(0, clampedX, 0, clampedY)
+end
+
+local hasInitializedPosition = false
+
+local function updateResponsiveLayout()
+	local vp = getViewportSize()
+	if vp.X <= 0 or vp.Y <= 0 then return end
+
+	local isSmallScreen = (vp.X < 650 or vp.Y < 550)
+
+	local maxAllowedW = isSmallScreen and (vp.X * 0.92) or math.min(BASE_WIDTH, vp.X * 0.85)
+	local maxAllowedH = isSmallScreen and (vp.Y * 0.82) or math.min(BASE_HEIGHT, vp.Y * 0.86)
+
+	local finalW = math.clamp(math.floor(maxAllowedW), 270, BASE_WIDTH)
+	local finalH = math.clamp(math.floor(maxAllowedH), 260, BASE_HEIGHT)
+
+	mainFrame.Size = UDim2.new(0, finalW, 0, finalH)
+
+	-- Adjust top bar & title text size on very compact screens
+	if finalW < 340 then
+		titleLabel.TextSize = 13
+		pinCircle.Size = UDim2.new(0, 46, 0, 46)
+		pinIconLabel.TextSize = 21
+	else
+		titleLabel.TextSize = 15
+		pinCircle.Size = UDim2.new(0, 52, 0, 52)
+		pinIconLabel.TextSize = 24
+	end
+
+	if not hasInitializedPosition then
+		hasInitializedPosition = true
+		local centerX = math.floor((vp.X - finalW) * 0.5)
+		local centerY = math.floor((vp.Y - finalH) * 0.5)
+		mainFrame.Position = clampPositionToScreen(mainFrame, centerX, centerY)
+		pinCircle.Position = mainFrame.Position
+	else
+		mainFrame.Position = clampPositionToScreen(mainFrame, mainFrame.AbsolutePosition.X, mainFrame.AbsolutePosition.Y)
+		pinCircle.Position = clampPositionToScreen(pinCircle, pinCircle.AbsolutePosition.X, pinCircle.AbsolutePosition.Y)
+	end
+end
+
+-- Universal Touch + Mouse Dragging System
+local function enableUniversalDrag(dragHandle, targetFrame, onClickCallback)
+	local dragging = false
+	local dragStart = nil
+	local startPos = nil
+	local movedDistance = 0
+
+	dragHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = targetFrame.AbsolutePosition
+			movedDistance = 0
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					if onClickCallback and movedDistance < 8 then
+						onClickCallback()
+					end
+				end
+			end)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			movedDistance = delta.Magnitude
+			local newX = startPos.X + delta.X
+			local newY = startPos.Y + delta.Y
+			targetFrame.Position = clampPositionToScreen(targetFrame, newX, newY)
+		end
+	end)
+end
+
+enableUniversalDrag(topBar, mainFrame, nil)
+enableUniversalDrag(pinCircle, pinCircle, function()
+	mainFrame.Position = clampPositionToScreen(mainFrame, pinCircle.AbsolutePosition.X, pinCircle.AbsolutePosition.Y)
+	pinCircle.Visible = false
+	mainFrame.Visible = true
+end)
+
+local function bindViewportListener()
+	local cam = Workspace.CurrentCamera
+	if cam then
+		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveLayout)
+	end
+	updateResponsiveLayout()
+end
+
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindViewportListener)
+bindViewportListener()
 
 -- Scrollable container for separate features
 local contentFrame = Instance.new("ScrollingFrame")
 contentFrame.Name = "Content"
-contentFrame.Size = UDim2.new(1, -24, 1, -56)
-contentFrame.Position = UDim2.new(0, 12, 0, 50)
+contentFrame.Size = UDim2.new(1, -20, 1, -54)
+contentFrame.Position = UDim2.new(0, 10, 0, 48)
 contentFrame.BackgroundTransparency = 1
 contentFrame.BorderSizePixel = 0
 contentFrame.ScrollBarThickness = 5
+contentFrame.ScrollingDirection = Enum.ScrollingDirection.Y
 contentFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 contentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
 contentFrame.Parent = mainFrame
+
+local contentPadding = Instance.new("UIPadding")
+contentPadding.PaddingRight = UDim.new(0, 6)
+contentPadding.PaddingBottom = UDim.new(0, 8)
+contentPadding.Parent = contentFrame
 
 local listLayout = Instance.new("UIListLayout")
 listLayout.Padding = UDim.new(0, 8)
@@ -145,7 +266,7 @@ local toggleStates = {}
 local function createSectionHeader(headerText, orderIndex)
 	local header = Instance.new("TextLabel")
 	header.Name = "Header_" .. tostring(orderIndex)
-	header.Size = UDim2.new(1, 0, 0, 24)
+	header.Size = UDim2.new(1, 0, 0, 22)
 	header.BackgroundTransparency = 1
 	header.Text = headerText
 	header.TextColor3 = Color3.fromRGB(145, 165, 225)
@@ -178,12 +299,13 @@ local function createToggle(labelText, orderIndex, callback)
 	rowStroke.Parent = row
 
 	local textLabel = Instance.new("TextLabel")
-	textLabel.Size = UDim2.new(1, -96, 1, 0)
-	textLabel.Position = UDim2.new(0, 14, 0, 0)
+	textLabel.Size = UDim2.new(1, -92, 1, 0)
+	textLabel.Position = UDim2.new(0, 12, 0, 0)
 	textLabel.BackgroundTransparency = 1
 	textLabel.Text = labelText
 	textLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
 	textLabel.TextSize = 13
+	textLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	textLabel.Font = Enum.Font.GothamSemibold
 	textLabel.TextXAlignment = Enum.TextXAlignment.Left
 	textLabel.Parent = row
@@ -191,8 +313,8 @@ local function createToggle(labelText, orderIndex, callback)
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "ToggleButton"
 	toggleBtn.AutoLocalize = false
-	toggleBtn.Size = UDim2.new(0, 70, 0, 28)
-	toggleBtn.Position = UDim2.new(1, -80, 0.5, -14)
+	toggleBtn.Size = UDim2.new(0, 68, 0, 28)
+	toggleBtn.Position = UDim2.new(1, -76, 0.5, -14)
 	toggleBtn.BackgroundColor3 = Color3.fromRGB(165, 55, 65)
 	toggleBtn.Text = "OFF"
 	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -251,20 +373,21 @@ local function createActionButtonRow(labelText, buttonText, orderIndex, callback
 	rowStroke.Parent = row
 
 	local textLabel = Instance.new("TextLabel")
-	textLabel.Size = UDim2.new(1, -116, 1, 0)
-	textLabel.Position = UDim2.new(0, 14, 0, 0)
+	textLabel.Size = UDim2.new(1, -110, 1, 0)
+	textLabel.Position = UDim2.new(0, 12, 0, 0)
 	textLabel.BackgroundTransparency = 1
 	textLabel.Text = labelText
 	textLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
 	textLabel.TextSize = 13
+	textLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	textLabel.Font = Enum.Font.GothamSemibold
 	textLabel.TextXAlignment = Enum.TextXAlignment.Left
 	textLabel.Parent = row
 
 	local actionBtn = Instance.new("TextButton")
 	actionBtn.Name = "ActionButton"
-	actionBtn.Size = UDim2.new(0, 90, 0, 28)
-	actionBtn.Position = UDim2.new(1, -100, 0.5, -14)
+	actionBtn.Size = UDim2.new(0, 86, 0, 28)
+	actionBtn.Position = UDim2.new(1, -94, 0.5, -14)
 	actionBtn.BackgroundColor3 = Color3.fromRGB(72, 92, 165)
 	actionBtn.Text = buttonText
 	actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -335,12 +458,13 @@ end
 -- ==================== CLICK TELEPORT TOOL ====================
 local hasClickTeleportTool = false
 
-local function getClickWorldPosition()
+local function raycastFromScreenPoint(screenPos, useViewportPoint)
 	local camera = Workspace.CurrentCamera
 	if not camera then return nil end
 
-	local pointerPos = UserInputService:GetMouseLocation()
-	local ray = camera:ViewportPointToRay(pointerPos.X, pointerPos.Y)
+	local ray = useViewportPoint
+		and camera:ViewportPointToRay(screenPos.X, screenPos.Y)
+		or camera:ScreenPointToRay(screenPos.X, screenPos.Y)
 
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -358,50 +482,67 @@ local function getClickWorldPosition()
 	return nil
 end
 
+local function teleportCharacterToPosition(hitPos)
+	local char, hum, root = getCharacterParts()
+	if not char or not root or not hitPos then return end
+
+	if hum and hum.Sit then
+		hum.Sit = false
+	end
+
+	local targetPos = hitPos + Vector3.new(0, 3.2, 0)
+	local lookVector = root.CFrame.LookVector
+	local flatLook = Vector3.new(lookVector.X, 0, lookVector.Z)
+	if flatLook.Magnitude < 0.01 then
+		flatLook = Vector3.new(0, 0, -1)
+	else
+		flatLook = flatLook.Unit
+	end
+
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	char:PivotTo(CFrame.lookAt(targetPos, targetPos + flatLook))
+end
+
 local function createClickTeleportTool()
 	local tool = Instance.new("Tool")
 	tool.Name = "Click Teleport"
 	tool.RequiresHandle = false
 	tool.CanBeDropped = true
-	tool.ToolTip = "Equip and click on a part to teleport"
+	tool.ToolTip = "Equip and click/tap on a part to teleport"
 
 	local isEquipped = false
+	local touchConn = nil
 
 	tool.Equipped:Connect(function()
 		isEquipped = true
+		if touchConn then touchConn:Disconnect() end
+		touchConn = UserInputService.TouchTapInWorld:Connect(function(touchPos, processedByUI)
+			if processedByUI or not isEquipped or tool.Parent ~= localPlayer.Character then return end
+			local hitPos = raycastFromScreenPoint(touchPos, false)
+			if hitPos then
+				teleportCharacterToPosition(hitPos)
+			end
+		end)
 	end)
 
 	tool.Unequipped:Connect(function()
 		isEquipped = false
+		if touchConn then
+			touchConn:Disconnect()
+			touchConn = nil
+		end
 	end)
 
 	tool.Activated:Connect(function()
 		if not isEquipped or tool.Parent ~= localPlayer.Character then
 			return
 		end
-
-		local char, hum, root = getCharacterParts()
-		if not char or not root then return end
-
-		local hitPos = getClickWorldPosition()
-		if not hitPos then return end
-
-		if hum and hum.Sit then
-			hum.Sit = false
+		local pointerPos = UserInputService:GetMouseLocation()
+		local hitPos = raycastFromScreenPoint(pointerPos, true)
+		if hitPos then
+			teleportCharacterToPosition(hitPos)
 		end
-
-		local targetPos = hitPos + Vector3.new(0, 3.2, 0)
-		local lookVector = root.CFrame.LookVector
-		local flatLook = Vector3.new(lookVector.X, 0, lookVector.Z)
-		if flatLook.Magnitude < 0.01 then
-			flatLook = Vector3.new(0, 0, -1)
-		else
-			flatLook = flatLook.Unit
-		end
-
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-		char:PivotTo(CFrame.lookAt(targetPos, targetPos + flatLook))
 	end)
 
 	return tool
@@ -1115,20 +1256,21 @@ local function createLiveStatRow(labelText, placeholderText, orderIndex, onValid
 	rowStroke.Parent = row
 
 	local textLabel = Instance.new("TextLabel")
-	textLabel.Size = UDim2.new(1, -130, 1, 0)
-	textLabel.Position = UDim2.new(0, 14, 0, 0)
+	textLabel.Size = UDim2.new(1, -120, 1, 0)
+	textLabel.Position = UDim2.new(0, 12, 0, 0)
 	textLabel.BackgroundTransparency = 1
 	textLabel.Text = labelText
 	textLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
 	textLabel.TextSize = 13
+	textLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	textLabel.Font = Enum.Font.GothamSemibold
 	textLabel.TextXAlignment = Enum.TextXAlignment.Left
 	textLabel.Parent = row
 
 	local box = Instance.new("TextBox")
 	box.Name = "ValueBox"
-	box.Size = UDim2.new(0, 100, 0, 28)
-	box.Position = UDim2.new(1, -110, 0.5, -14)
+	box.Size = UDim2.new(0, 92, 0, 28)
+	box.Position = UDim2.new(1, -100, 0.5, -14)
 	box.BackgroundColor3 = Color3.fromRGB(22, 25, 33)
 	box.Text = placeholderText
 	box.PlaceholderText = placeholderText
@@ -1287,13 +1429,7 @@ localPlayer.CharacterAdded:Connect(function(newChar)
 end)
 
 minimizeBtn.MouseButton1Click:Connect(function()
-	pinCircle.Position = mainFrame.Position
+	pinCircle.Position = clampPositionToScreen(pinCircle, mainFrame.AbsolutePosition.X, mainFrame.AbsolutePosition.Y)
 	mainFrame.Visible = false
 	pinCircle.Visible = true
-end)
-
-pinCircle.MouseButton1Click:Connect(function()
-	mainFrame.Position = pinCircle.Position
-	pinCircle.Visible = false
-	mainFrame.Visible = true
 end)
